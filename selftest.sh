@@ -135,7 +135,7 @@ if printf '%s\n' "$po" | grep -q 'binary   : stays at 1.5.2' && ! printf '%s\n' 
 if printf '%s\n' "$po" | grep -q 'alpha (not running): .*capture-protocols'; then
   bad "--only without --swap-binary planned a 1.5.3-only change on a 1.5.2 binary"; else ok "capture settings wait for a 1.5.3 binary"; fi
 ps_=$(WW_BASE="$fx/base" WW_BIN="$fx/fakebin" WW_UNITDIR="$fx/units" bash ww-install.sh --upgrade --dry-run --only alpha --swap-binary </dev/null 2>&1) || true
-if printf '%s\n' "$ps_" | grep -q 'binary   : 1.5.2 -> v1.6.0' && printf '%s\n' "$ps_" | grep -q 'alpha (not running): .*capture-protocols'; then ok "--swap-binary plans the swap and what it unlocks"; else bad "--swap-binary preview"; fi
+if printf '%s\n' "$ps_" | grep -q 'binary   : 1.5.2 -> v1.6.2' && printf '%s\n' "$ps_" | grep -q 'alpha (not running): .*capture-protocols'; then ok "--swap-binary plans the swap and what it unlocks"; else bad "--swap-binary preview"; fi
 
 # an unmanaged instance sharing the binary is named in a swap preview, and only then
 if printf '%s\n' "$ps_" | grep -q 'not managed here: .*waterwall@hubby' && ! printf '%s\n' "$po" | grep -q 'waterwall@hubby'; then
@@ -322,7 +322,7 @@ amc() { # kind probe answer-to-first-prompt answer-to-second -> prints resulting
 if [ -z "$(amc raw 1346 n)" ]; then ok "declining the check leaves the default"; else bad "check ran after 'n'"; fi
 if [ -z "$(amc raw 1500)" ]; then ok "a clean path keeps 1380"; else bad "clean path changed the mtu"; fi
 if [ "$(amc raw 1346)" = 1346 ]; then ok "a narrow raw path offers its MTU"; else bad "raw path 1346 gave '$(amc raw 1346)'"; fi
-if [ "$(amc ping 1346)" = 1338 ]; then ok "ping subtracts its 8-byte header"; else bad "ping path 1346 gave '$(amc ping 1346)'"; fi
+if [ "$(amc ping 1346)" = 1336 ]; then ok "ping subtracts its 10-byte header"; else bad "ping path 1346 gave '$(amc ping 1346)'"; fi
 if [ -z "$(amc raw '')" ]; then ok "no echo keeps the default"; else bad "unmeasurable path changed the mtu"; fi
 if [ "$(amc raw 1346 y 1300)" = 1300 ]; then ok "the offered value can be overridden"; else bad "override ignored"; fi
 if [ "$(amc raw 1385)" = "" ]; then ok "a path just above 1380 needs nothing"; else bad "1385 path changed the mtu"; fi

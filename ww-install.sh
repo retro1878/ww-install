@@ -91,11 +91,11 @@ umask 077                     # configs, backups and install.conf hold the share
 
 INSTALLER_VERSION=v2.0.0
 SCRIPT_REV=5                  # monotonic CLI/behavior revision; bumped when peer commands require a fix
-WW_VERSION=v1.6.0             # pinned release tag; both ends must match
+WW_VERSION=v1.6.2             # pinned release tag; both ends must match
 # SHA-256 of $WW_VERSION release zips; every download is checked against these.
-WW_SHA_X64=530c5305df44f5b2995e92fd6811125cb9e0543a3182c570561e53076a94c269
-WW_SHA_X64_OLD=0121139392483e7308c8521ce37c4393afd28a394473fec22ebab776f720bab3
-WW_SHA_ARM64=ba907b0ac65be0eb4e07b0c3451fb572c912d7b0b021e821e99a02585b864845
+WW_SHA_X64=00a0ca152c1da92686ef65dc1c9f1bf365d2087c68326bf869b29c5666f78d73
+WW_SHA_X64_OLD=9a5fd1c10961ceae6a3347ff7927a629f6d75619033213b4aa763dae1ec1cfe3
+WW_SHA_ARM64=cd261fa36e9daaeac14c00bd828cf0478ff93bf3cab79f7e3327b5cb0357684f
 BASE=${WW_BASE:-/etc/waterwall}       # overridable for the selftest
 BIN=${WW_BIN:-/usr/local/bin/Waterwall}
 UNITDIR=${WW_UNITDIR:-/etc/systemd/system}   # overridable for the selftest
@@ -1166,7 +1166,7 @@ resolve_defaults() {
   fi
 
   # the tun MTU is the whole packet the carrier sends (raw carriers add no header,
-  # ping / ping6 direct add 8-9 bytes, ping6 6in4 adds 49 bytes)
+  # ping adds 10 bytes, ping6 direct 9, ping6 6in4 49)
   case "$pkt_encrypt" in ''|off) pkt_encrypt=off ;; on) ;; *) die "--pkt-encrypt takes on or off: $pkt_encrypt" ;; esac
   if [ "$pkt_encrypt" = on ]; then
     is_tun_kind || die "--pkt-encrypt needs a raw or ping carrier ($kind carries no packets to encrypt)"
@@ -5378,9 +5378,9 @@ upgrade_configs() {
           esac
         fi
       fi
-      if ! ver_ge "${cur:-0}" 1.6.0 && ver_ge "${sv:-0}" 1.6.0 && grep -qsE '"Ping(Server|Client)"' "$BASE"/*/nodes.json; then
-        say "${C_YE}this box runs a ping carrier: 1.6.0 changed Ping node schema and IP header handling -${C_RST}" >&2
-        say "${C_YE}upgrade both ends together so the tunnel stays compatible${C_RST}" >&2
+      if ! ver_ge "${cur:-0}" 1.6.1 && ver_ge "${sv:-0}" 1.6.0 && grep -qsE '"Ping(Server|Client)"' "$BASE"/*/nodes.json; then
+        say "${C_YE}this box runs a ping carrier: its wire format changed in 1.6.0 and again in 1.6.1 -${C_RST}" >&2
+        say "${C_YE}it stays down until both ends run the same release, so upgrade them together${C_RST}" >&2
         if [ "$swap_asked" = 0 ] && [ -t 0 ] && [ -t 1 ]; then
           case "$(ask "Swap the binary on this box now?" "n")" in
             y|Y|yes) ;;
@@ -5812,7 +5812,7 @@ probe_path_mtu() {
 mtu_advice() {
   local path=$1 kind_=$2 over=0 fit
   local cur=${MTU:-$(kind=$kind_ default_mtu)}
-  case "$kind_" in ping) over=8 ;; ping6) over=9 ;; ping6-6in4) over=49 ;; esac
+  case "$kind_" in ping) over=10 ;; ping6) over=9 ;; ping6-6in4) over=49 ;; esac
   [ "${pkt_encrypt:-off}" != on ] || over=$((over + 40))   # nonce + tag of packet-mode encryption
   fit=$((path - over))
   ADV_FIT=$fit      # read by menu_probe_mtu, which offers to apply it
@@ -5886,7 +5886,7 @@ ask_mtu_check() {
     say "    no echo came back (ICMP does not reach this box): keeping device-mtu $def_mtu"
     return 0
   fi
-  case "$kind" in ping) over=8 ;; ping6) over=9 ;; ping6-6in4) over=49 ;; esac
+  case "$kind" in ping) over=10 ;; ping6) over=9 ;; ping6-6in4) over=49 ;; esac
   [ "${pkt_encrypt:-off}" != on ] || over=$((over + 40))
   fit=$((pm - over))
   if [ "$fit" -ge "$def_mtu" ]; then
