@@ -135,7 +135,7 @@ if printf '%s\n' "$po" | grep -q 'binary   : stays at 1.5.2' && ! printf '%s\n' 
 if printf '%s\n' "$po" | grep -q 'alpha (not running): .*capture-protocols'; then
   bad "--only without --swap-binary planned a 1.5.3-only change on a 1.5.2 binary"; else ok "capture settings wait for a 1.5.3 binary"; fi
 ps_=$(WW_BASE="$fx/base" WW_BIN="$fx/fakebin" WW_UNITDIR="$fx/units" bash ww-install.sh --upgrade --dry-run --only alpha --swap-binary </dev/null 2>&1) || true
-if printf '%s\n' "$ps_" | grep -q 'binary   : 1.5.2 -> v1.6.2' && printf '%s\n' "$ps_" | grep -q 'alpha (not running): .*capture-protocols'; then ok "--swap-binary plans the swap and what it unlocks"; else bad "--swap-binary preview"; fi
+if printf '%s\n' "$ps_" | grep -q 'binary   : 1.5.2 -> v1.6.3' && printf '%s\n' "$ps_" | grep -q 'alpha (not running): .*capture-protocols'; then ok "--swap-binary plans the swap and what it unlocks"; else bad "--swap-binary preview"; fi
 
 # an unmanaged instance sharing the binary is named in a swap preview, and only then
 if printf '%s\n' "$ps_" | grep -q 'not managed here: .*waterwall@hubby' && ! printf '%s\n' "$po" | grep -q 'waterwall@hubby'; then
@@ -2607,6 +2607,35 @@ if [ "$pure_ok" = 1 ] \
   ok "upgrade preview is pure over a whole BASE and labels the ping-1.6 and udp-mtu migrations"
 else
   bad "upgrade preview purity/labels: pure=$pure_ok ping=$(printf '%s' "$pv2" | grep -c 'ping 1.6') mtu=$(printf '%s' "$pv2" | grep -c 'udp datagram size')"
+fi
+
+# 1.6.3: tcp-tune stays off so the binary leaves the operator's socket-buffer limits alone;
+# 1.6.2 and older never get the key. A chain with a removed node is refused before a swap.
+printf '#!/bin/sh\necho "Waterwall version 1.6.3"\n' > "$fx/fake163"; chmod +x "$fx/fake163"
+printf '#!/bin/sh\necho "Waterwall version 1.6.2"\n' > "$fx/fake162"; chmod +x "$fx/fake162"
+t163=$(bash ww-install.sh entry --carrier tcp --peer 203.0.113.9 --port 4053 --pass abc123 --name zz --dry-run --reality off --encrypt off --bin "$fx/fake163" </dev/null 2>&1) || true
+t162=$(bash ww-install.sh entry --carrier tcp --peer 203.0.113.9 --port 4053 --pass abc123 --name zz --dry-run --reality off --encrypt off --bin "$fx/fake162" </dev/null 2>&1) || true
+if printf '%s\n' "$t163" | grep -q '"tcp-tune": false' && ! printf '%s\n' "$t162" | grep -q 'tcp-tune' \
+   && printf '%s\n' "$t163" | sed -n '/core.json ---/,/^-----/p' | sed '1d;$d' | "$PY" -c 'import json,sys; json.load(sys.stdin)'; then
+  ok "core.json carries tcp-tune false on 1.6.3 only, and stays valid JSON"
+else
+  bad "tcp-tune: 163=$(printf '%s' "$t163" | grep -c 'tcp-tune') 162=$(printf '%s' "$t162" | grep -c 'tcp-tune')"
+fi
+tdx="$tmp/tune"; mkdir -p "$tdx/base/gone" "$tdx/base/fine" "$tdx/base/legacy"
+for n in gone fine legacy; do
+  printf 'role=entry\ncarrier=tcp\nworkers=1\nww_version=v1.6.2\nbin_sha=x\n' > "$tdx/base/$n/install.conf"
+  printf '{"misc":{"workers":1,"try-enabling-bbr":true},"log":{"path":"log/"}}\n' > "$tdx/base/$n/core.json"
+done
+printf '{"nodes":[{"name":"x","type":"UdpStatelessSocket","settings":{}}]}\n' > "$tdx/base/gone/nodes.json"
+printf '{"nodes":[{"name":"x","type":"TcpListener","settings":{}}]}\n' > "$tdx/base/fine/nodes.json"
+printf '{"nodes":[{"name":"x","type":"IpOverrider","settings":{"direction":"up","mode":"source-ip","ipv4":"192.0.2.10"}}]}\n' > "$tdx/base/legacy/nodes.json"
+tv=$(WW_BASE="$tdx/base" WW_BIN="$fx/fake162" WW_UNITDIR="$tdx/units" bash ww-install.sh --upgrade --dry-run --bin "$fx/fake163" </dev/null 2>&1) || true
+tn=$(WW_BASE="$tdx/base" WW_BIN="$fx/fake162" WW_UNITDIR="$tdx/units" bash ww-install.sh --upgrade --dry-run --only fine --bin "$fx/fake162" </dev/null 2>&1) || true
+if printf '%s\n' "$tv" | grep -q 'blocked.*update first: gone legacy' && ! printf '%s\n' "$tv" | grep -q 'update first:.*fine' \
+   && printf '%s\n' "$tv" | grep -q 'fine .*tcp-tune' && ! printf '%s\n' "$tn" | grep -q 'blocked'; then
+  ok "upgrade to 1.6.3 flags the removed node formats, adds tcp-tune, and a 1.6.2 target is not blocked"
+else
+  bad "removed-node guard: blocked=$(printf '%s' "$tv" | grep -c blocked) tune=$(printf '%s' "$tv" | grep -c 'tcp-tune') 162blocked=$(printf '%s' "$tn" | grep -c blocked)"
 fi
 
 printf 'static scan\n'

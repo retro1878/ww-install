@@ -91,11 +91,11 @@ umask 077                     # configs, backups and install.conf hold the share
 
 INSTALLER_VERSION=v2.0.0
 SCRIPT_REV=5                  # monotonic CLI/behavior revision; bumped when peer commands require a fix
-WW_VERSION=v1.6.2             # pinned release tag; both ends must match
+WW_VERSION=v1.6.3             # pinned release tag; both ends must match
 # SHA-256 of $WW_VERSION release zips; every download is checked against these.
-WW_SHA_X64=00a0ca152c1da92686ef65dc1c9f1bf365d2087c68326bf869b29c5666f78d73
-WW_SHA_X64_OLD=9a5fd1c10961ceae6a3347ff7927a629f6d75619033213b4aa763dae1ec1cfe3
-WW_SHA_ARM64=cd261fa36e9daaeac14c00bd828cf0478ff93bf3cab79f7e3327b5cb0357684f
+WW_SHA_X64=013e27df71452d04180bb6e209a63dba43cc4a9f214abea1c5baf32b1e02ff9d
+WW_SHA_X64_OLD=62d6252a255f4431dc3dd43baa3a6b80559db44eadac94d3ad9028293933372d
+WW_SHA_ARM64=d8cea094b2ddf9dd1789cd2ac60fbd7b6e7033260b296f5531297fe6711894d1
 BASE=${WW_BASE:-/etc/waterwall}       # overridable for the selftest
 BIN=${WW_BIN:-/usr/local/bin/Waterwall}
 UNITDIR=${WW_UNITDIR:-/etc/systemd/system}   # overridable for the selftest
@@ -581,7 +581,7 @@ reset_state() {
 
 dry_print() {
   local nodes="" tmpn=""
-  say "----- $DIR/core.json -----"; core_json
+  say "----- $DIR/core.json -----"; core_tune_set; core_json
   say "----- $DIR/nodes.json -----"
   if [ "$role" = entry ]; then nodes=$(entry_nodes); else nodes=$(exit_nodes); fi
   if [ "$bench" != 1 ] && [ -f "$DIR/nodes.json" ]; then
@@ -1335,7 +1335,7 @@ core_json() {
     "internal": {"loglevel":"WARN",  "file":"", "console":true},
     "network":  {"loglevel":"ERROR", "file":"", "console":true},
     "dns":      {"loglevel":"ERROR", "file":"", "console":true} },
-  "misc": { "workers": $WW_WORKERS, "ram-profile": "server", "mtu": $(core_mtu), "try-enabling-bbr": true, "libs-path": "libs/" },
+  "misc": { "workers": $WW_WORKERS, "ram-profile": "server", "mtu": $(core_mtu), "try-enabling-bbr": true${CORE_TUNE:-}, "libs-path": "libs/" },
   "dns": { "domain-strategy": "prefer-ipv4" },
   "configs": ["nodes.json"] }
 EOF
@@ -1393,6 +1393,28 @@ cfg_version() {
     v=$(bin_version "$BIN")
   fi
   printf '%s\n' "${v:-${WW_VERSION#v}}"
+}
+
+# 1.6.3 started raising net.core.[rw]mem_max to 16 MiB at every start (misc.tcp-tune, on by default).
+# WaterWall sets SO_RCVBUF itself, so that ceiling lets slow clients pin memory until the kernel
+# enters TCP memory pressure. Keep the operator's limits: write "tcp-tune": false for 1.6.3+.
+CORE_TUNE=""
+core_tune_set() {
+  CORE_TUNE=""
+  if ver_ge "$(cfg_version)" 1.6.3; then CORE_TUNE=', "tcp-tune": false'; fi
+}
+
+# 1.6.3 removed UdpStatelessSocket and the old IpOverrider settings (direction/mode/ipv4): a chain
+# that still has either one does not load. Names of the managed tunnels that do.
+removed_nodes() {
+  local f out=""
+  for f in "$BASE"/*/nodes.json; do
+    [ -f "$f" ] || continue
+    if grep -q '"UdpStatelessSocket"' "$f" || { grep -q '"IpOverrider"' "$f" && grep -q '"direction"' "$f"; }; then
+      out="$out $(basename "$(dirname "$f")")"
+    fi
+  done
+  printf '%s' "${out# }"
 }
 
 # 1.5.4+ renamed TcpOverUdp{Client,Server} to Kcp{Client,Server}; wire protocol is unchanged.
@@ -2998,6 +3020,7 @@ install_all() {
   src=$(resolve_binary)
   resolved_bin=$src
   if [ "$role" = entry ]; then nodes=$(entry_nodes); else nodes=$(exit_nodes); fi
+  core_tune_set
   core=$(core_json)
 
   printf '%s\n' "$nodes" > "$DIR/nodes.json.new"
@@ -4292,6 +4315,7 @@ change_tunnel_layers() {   # slug
   installed_ww_version=${ww_version:-$WW_VERSION}
 
   if [ "$role" = entry ]; then nodes=$(entry_nodes); else nodes=$(exit_nodes); fi
+  core_tune_set
   core=$(core_json)
   was=$(systemctl is-active "$UNIT" 2>/dev/null) || was=""
   cp -p "$DIR/nodes.json" "$DIR/nodes.json.bak-pre-layers"
@@ -4882,6 +4906,7 @@ change_tunnel_carrier() {   # slug
   installed_ww_version=${ww_version:-$WW_VERSION}
 
   if [ "$role" = entry ]; then nodes=$(entry_nodes); else nodes=$(exit_nodes); fi
+  core_tune_set
   core=$(core_json)
   was=$(systemctl is-active "$UNIT" 2>/dev/null) || was=""
   dd="$UNITDIR/waterwall@$SLUG.service.d"
@@ -5356,6 +5381,9 @@ upgrade_configs() {
       say "binary   : ${cur:-unknown} -> $WW_VERSION (downloaded or compiled, then every active tunnel is restarted)"
       shared_note
     fi
+    if [ "$swap" = 1 ] && ver_ge "${target_v:-${WW_VERSION#v}}" 1.6.3 && ! ver_ge "${cur:-0}" 1.6.3 && [ -n "$(removed_nodes)" ]; then
+      say "${C_RE}blocked${C_RST}: 1.6.3 removed UdpStatelessSocket and the old IpOverrider settings; update first: $(removed_nodes)"
+    fi
     _UPG_TDIR=$(mktemp -d)
     tdir=$_UPG_TDIR
     trap '[ -z "${_UPG_TDIR:-}" ] || rm -rf "$_UPG_TDIR"' EXIT
@@ -5377,6 +5405,10 @@ upgrade_configs() {
             *) rm -rf "$BASE/.staging"; say "left as it was."; return 0 ;;
           esac
         fi
+      fi
+      if ver_ge "${sv:-0}" 1.6.3 && ! ver_ge "${cur:-0}" 1.6.3 && [ -n "$(removed_nodes)" ]; then
+        rm -rf "$BASE/.staging"
+        die "1.6.3 removed UdpStatelessSocket and the old IpOverrider settings; update these tunnels first (nothing was changed): $(removed_nodes)"
       fi
       if ! ver_ge "${cur:-0}" 1.6.1 && ver_ge "${sv:-0}" 1.6.0 && grep -qsE '"Ping(Server|Client)"' "$BASE"/*/nodes.json; then
         say "${C_YE}this box runs a ping carrier: its wire format changed in 1.6.0 and again in 1.6.1 -${C_RST}" >&2
@@ -5498,6 +5530,9 @@ upgrade_configs() {
     if [ -f "$w/core.json" ]; then
       sed -i -e "s/\"workers\": *[0-9][0-9]*/\"workers\": $ncpus/" \
              -e 's/"try-enabling-bbr": *false/"try-enabling-bbr": true/' "$w/core.json"
+      if ver_ge "${cur:-0}" 1.6.3 && ! grep -q '"tcp-tune"' "$w/core.json"; then
+        sed -i 's/"misc": *{/"misc": { "tcp-tune": false,/' "$w/core.json"
+      fi
       # stop the second, unbounded copy of every line: journald already has it
       if command -v python3 >/dev/null 2>&1; then
         python3 - "$w/core.json" <<'PYLOG'
@@ -5570,7 +5605,7 @@ PYLOG
     if [ "$dry" = 1 ]; then
       chg=""
       if [ "$binchg" = 1 ]; then chg="$chg binary;"; fi
-      if [ "$(sha256sum < "$d/core.json" 2>/dev/null | cut -d' ' -f1)" != "$(sha256sum < "$w/core.json" 2>/dev/null | cut -d' ' -f1)" ]; then chg="$chg core.json (workers/logging/bbr);"; fi
+      if [ "$(sha256sum < "$d/core.json" 2>/dev/null | cut -d' ' -f1)" != "$(sha256sum < "$w/core.json" 2>/dev/null | cut -d' ' -f1)" ]; then chg="$chg core.json (workers/logging/bbr/tcp-tune);"; fi
       if [ "$udpr" = 1 ]; then chg="$chg udp nodes TcpOverUdp* -> Kcp* (the 1.5.4 names);"; fi
       if [ "$udpm" = 1 ]; then chg="$chg udp datagram size 1500 -> $(grep -oE '"mtu": *[0-9]+' "$w/core.json" | grep -oE '[0-9]+$');"; fi
       if [ "$nbefore" != "$nafter" ]; then
