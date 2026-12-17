@@ -91,11 +91,11 @@ umask 077                     # configs, backups and install.conf hold the share
 
 INSTALLER_VERSION=v2.0.0
 SCRIPT_REV=5                  # monotonic CLI/behavior revision; bumped when peer commands require a fix
-WW_VERSION=v1.6.3             # pinned release tag; both ends must match
+WW_VERSION=v1.6.4             # pinned release tag; both ends must match
 # SHA-256 of $WW_VERSION release zips; every download is checked against these.
-WW_SHA_X64=013e27df71452d04180bb6e209a63dba43cc4a9f214abea1c5baf32b1e02ff9d
-WW_SHA_X64_OLD=62d6252a255f4431dc3dd43baa3a6b80559db44eadac94d3ad9028293933372d
-WW_SHA_ARM64=d8cea094b2ddf9dd1789cd2ac60fbd7b6e7033260b296f5531297fe6711894d1
+WW_SHA_X64=c271b060f65e383ca0ddcb15e7f8687aeee1dca65794ef311505f65242788815
+WW_SHA_X64_OLD=63e4b4dc2dcb646f28380d140b333b052563165603e38ad99e7d11dec21812b3
+WW_SHA_ARM64=612f67655757e5746c4dd4003f43e3adfbdf6816c925e135cf7c2f3539ea37ea
 BASE=${WW_BASE:-/etc/waterwall}       # overridable for the selftest
 BIN=${WW_BIN:-/usr/local/bin/Waterwall}
 UNITDIR=${WW_UNITDIR:-/etc/systemd/system}   # overridable for the selftest

@@ -135,7 +135,7 @@ if printf '%s\n' "$po" | grep -q 'binary   : stays at 1.5.2' && ! printf '%s\n' 
 if printf '%s\n' "$po" | grep -q 'alpha (not running): .*capture-protocols'; then
   bad "--only without --swap-binary planned a 1.5.3-only change on a 1.5.2 binary"; else ok "capture settings wait for a 1.5.3 binary"; fi
 ps_=$(WW_BASE="$fx/base" WW_BIN="$fx/fakebin" WW_UNITDIR="$fx/units" bash ww-install.sh --upgrade --dry-run --only alpha --swap-binary </dev/null 2>&1) || true
-if printf '%s\n' "$ps_" | grep -q 'binary   : 1.5.2 -> v1.6.3' && printf '%s\n' "$ps_" | grep -q 'alpha (not running): .*capture-protocols'; then ok "--swap-binary plans the swap and what it unlocks"; else bad "--swap-binary preview"; fi
+if printf '%s\n' "$ps_" | grep -q 'binary   : 1.5.2 -> v1.6.4' && printf '%s\n' "$ps_" | grep -q 'alpha (not running): .*capture-protocols'; then ok "--swap-binary plans the swap and what it unlocks"; else bad "--swap-binary preview"; fi
 
 # an unmanaged instance sharing the binary is named in a swap preview, and only then
 if printf '%s\n' "$ps_" | grep -q 'not managed here: .*waterwall@hubby' && ! printf '%s\n' "$po" | grep -q 'waterwall@hubby'; then
